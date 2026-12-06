@@ -852,6 +852,12 @@ end
 do
   -- [[ Formatting ]]
   vim.pack.add { gh 'stevearc/conform.nvim' }
+
+  local function project_ruff(_, ctx)
+    local tools = require 'custom.tools'
+    return tools.venv_bin(tools.python_root(ctx.buf), 'ruff') or 'ruff'
+  end
+
   require('conform').setup {
     notify_on_error = false,
     -- Format on save everywhere, unless turned off for this buffer with <leader>tf
@@ -867,7 +873,7 @@ do
     -- prettier prefers the project's node_modules copy, then Mason's.
     formatters_by_ft = {
       lua = { 'stylua' },
-      python = { 'ruff_format' },
+      python = { 'ruff_organize_imports', 'ruff_format' },
       go = { 'gofmt' },
       javascript = { 'prettier' },
       javascriptreact = { 'prettier' },
@@ -879,12 +885,8 @@ do
     },
     formatters = {
       -- The project's .venv ruff if it has one, otherwise Mason's
-      ruff_format = {
-        command = function(_, ctx)
-          local tools = require 'custom.tools'
-          return tools.venv_bin(tools.python_root(ctx.buf), 'ruff') or 'ruff'
-        end,
-      },
+      ruff_format = { command = project_ruff },
+      ruff_organize_imports = { command = project_ruff },
     },
   }
 

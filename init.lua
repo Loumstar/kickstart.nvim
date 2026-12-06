@@ -732,17 +732,47 @@ do
   --  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
   --  See `:help lsp-config` for information about keys and how to configure
   ---@type table<string, vim.lsp.Config>
+  local tools = require 'custom.tools'
+
   local servers = {
-    -- clangd = {},
-    -- gopls = {},
-    -- pyright = {},
-    -- tsc = {},
-    --
-    -- Some languages (like rust) have entire language plugins that can be useful:
-    --    https://github.com/mrcjkb/rustaceanvim
-    --
-    -- But for many setups, the LSP (`rust_analyzer`) will work just fine
-    -- rust_analyzer = {},
+    clangd = {},
+    gopls = {},
+    ts_ls = {},
+    marksman = {},
+    yamlls = {},
+    taplo = {},
+    dockerls = {},
+
+    -- Python: basedpyright handles navigation, completion and hover.
+    -- Type errors come from the project's own mypy (see kickstart.plugins.lint);
+    -- if the project has no mypy, basedpyright type checks in "standard" mode instead.
+    basedpyright = {
+      root_markers = tools.python_root_markers,
+      on_init = function(client)
+        local root = client.root_dir
+        local python = tools.venv_bin(root, 'python')
+        local has_mypy = tools.venv_bin(root, 'mypy') ~= nil
+        -- The server reads `client.settings`; keep `client.config.settings` in sync with it
+        client.settings = vim.tbl_deep_extend('force', client.settings or {}, {
+          python = { pythonPath = python },
+          basedpyright = { analysis = { typeCheckingMode = has_mypy and 'off' or 'standard' } },
+        })
+        client.config.settings = client.settings
+        client:notify('workspace/didChangeConfiguration', { settings = client.settings })
+      end,
+    },
+
+    -- Python linting: the project's .venv ruff if it has one, otherwise Mason's.
+    ruff = {
+      root_markers = tools.python_root_markers,
+      cmd = function(dispatchers, config)
+        local root = config and config.root_dir
+        return vim.lsp.rpc.start({ tools.venv_bin(root, 'ruff') or 'ruff', 'server' }, dispatchers, { cwd = root })
+      end,
+      on_init = function(client)
+        client.server_capabilities.hoverProvider = false -- Hover comes from basedpyright
+      end,
+    },
 
     stylua = {}, -- Used to format Lua code
 
@@ -804,6 +834,7 @@ do
   local ensure_installed = vim.tbl_keys(servers or {})
   vim.list_extend(ensure_installed, {
     -- You can add other tools here that you want Mason to install
+    'prettier', -- Fallback when a project has no prettier in node_modules
   })
 
   require('mason-tool-installer').setup { ensure_installed = ensure_installed }
@@ -823,33 +854,46 @@ do
   vim.pack.add { gh 'stevearc/conform.nvim' }
   require('conform').setup {
     notify_on_error = false,
+    -- Format on save everywhere, unless turned off for this buffer with <leader>tf
     format_on_save = function(bufnr)
-      -- You can specify filetypes to autoformat on save here:
-      local enabled_filetypes = {
-        -- lua = true,
-        -- python = true,
-      }
-      if enabled_filetypes[vim.bo[bufnr].filetype] then
-        return { timeout_ms = 500 }
-      else
-        return nil
-      end
+      if vim.b[bufnr].disable_autoformat then return nil end
+      return { timeout_ms = 500 }
     end,
     default_format_opts = {
       lsp_format = 'fallback', -- Use external formatters if configured below, otherwise use LSP formatting. Set to `false` to disable LSP formatting entirely.
     },
     -- You can also specify external formatters in here.
+    -- C uses clangd's built-in clang-format through the LSP fallback.
+    -- prettier prefers the project's node_modules copy, then Mason's.
     formatters_by_ft = {
-      -- rust = { 'rustfmt' },
-      -- Conform can also run multiple formatters sequentially
-      -- python = { "isort", "black" },
-      --
-      -- You can use 'stop_after_first' to run the first available formatter from the list
-      -- javascript = { "prettierd", "prettier", stop_after_first = true },
+      lua = { 'stylua' },
+      python = { 'ruff_format' },
+      go = { 'gofmt' },
+      javascript = { 'prettier' },
+      javascriptreact = { 'prettier' },
+      typescript = { 'prettier' },
+      typescriptreact = { 'prettier' },
+      markdown = { 'prettier' },
+      yaml = { 'prettier' },
+      toml = { 'taplo' },
+    },
+    formatters = {
+      -- The project's .venv ruff if it has one, otherwise Mason's
+      ruff_format = {
+        command = function(_, ctx)
+          local tools = require 'custom.tools'
+          return tools.venv_bin(tools.python_root(ctx.buf), 'ruff') or 'ruff'
+        end,
+      },
     },
   }
 
   vim.keymap.set({ 'n', 'v' }, '<leader>f', function() require('conform').format { async = true } end, { desc = '[F]ormat buffer' })
+
+  vim.keymap.set('n', '<leader>tf', function()
+    vim.b.disable_autoformat = not vim.b.disable_autoformat
+    vim.notify('Format on save ' .. (vim.b.disable_autoformat and 'off' or 'on') .. ' for this buffer')
+  end, { desc = '[T]oggle [F]ormat on save' })
 end
 
 -- ============================================================

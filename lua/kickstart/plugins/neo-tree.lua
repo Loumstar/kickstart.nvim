@@ -14,6 +14,8 @@ require('neo-tree').setup {
     window = {
       mappings = {
         ['\\'] = 'close_window',
+        -- Keep <Space> as the leader key inside the tree (use <CR> to open/close folders)
+        ['<space>'] = 'none',
       },
     },
   },
